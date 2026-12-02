@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lodestone: just-in-time context for the code you’re in</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --paper:#eef1ef;--panel:#f8faf8;--ink:#14202b;--muted:#5b6b78;--rule:#cdd6d2;
+  --blue:#1f4e79;--signal:#d9480f;--signal-soft:#fbe3d6;--code-bg:#fbfcfb;--dim:#9aa7a2;
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  color-scheme:dark;--paper:#10181f;--panel:#16212a;--ink:#e6ecef;--muted:#93a3ad;--rule:#2a3a46;
+  --blue:#7fb2e0;--signal:#ff8a4c;--signal-soft:#3a2418;--code-bg:#121c24;--dim:#566873;}}
+:root[data-theme="dark"]{color-scheme:dark;--paper:#10181f;--panel:#16212a;--ink:#e6ecef;--muted:#93a3ad;--rule:#2a3a46;
+  --blue:#7fb2e0;--signal:#ff8a4c;--signal-soft:#3a2418;--code-bg:#121c24;--dim:#566873;}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 15px/1.5 Figtree,system-ui,sans-serif}
+header{padding:20px 24px 8px;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between}
+h1{font:700 26px/1.1 "Bricolage Grotesque",Figtree,sans-serif;margin:0;letter-spacing:-.01em}
+header p{margin:0;color:var(--muted);max-width:52ch}
+main{display:grid;grid-template-columns:minmax(260px,1fr) minmax(320px,1.35fr) minmax(300px,1.1fr);gap:16px;padding:16px 24px 28px}
+section{background:var(--panel);border:1px solid var(--rule);border-radius:6px;min-width:0;display:flex;flex-direction:column}
+section>h2{font:600 14px/1.2 Figtree,sans-serif;margin:0;padding:12px 14px;border-bottom:1px solid var(--rule);display:flex;justify-content:space-between;gap:8px}
+section>h2 span{font-weight:400;color:var(--muted)}
+.pad{padding:14px}
+svg{width:100%;height:auto;display:block}
+.edge{stroke:var(--rule);stroke-width:1.5;transition:stroke .2s}
+.edge.on{stroke:var(--signal);stroke-width:2.5}
+.node rect{fill:var(--panel);stroke:var(--rule);stroke-width:1.5;transition:all .2s}
+.node text{font:500 11px "JetBrains Mono",monospace;fill:var(--dim);text-anchor:middle}
+.node.on rect{stroke:var(--signal);fill:var(--signal-soft);stroke-width:2}
+.node.on text{fill:var(--ink)}
+.node.home rect{stroke:var(--blue);stroke-width:2.5}
+.legend{font-size:13px;color:var(--muted);margin:0;padding:0 14px 14px}
+.tabs{display:flex;gap:6px;padding:10px 14px;border-bottom:1px solid var(--rule);flex-wrap:wrap}
+.tabs button{font:500 12px "JetBrains Mono",monospace;background:none;border:1px solid var(--rule);color:var(--muted);border-radius:4px;padding:5px 9px;cursor:pointer}
+.tabs button[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:var(--panel)}
+.file{font:12px "JetBrains Mono",monospace;color:var(--muted);padding:8px 14px 0}
+.code{font:400 12.5px/1.65 "JetBrains Mono",monospace;background:var(--code-bg);margin:8px 14px 14px;border:1px solid var(--rule);border-radius:4px;overflow-x:auto}
+.blk{display:block;padding:6px 12px;border-left:3px solid transparent;cursor:pointer;white-space:pre;outline:none}
+.blk:hover{background:color-mix(in srgb,var(--blue) 7%,transparent)}
+.blk:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.blk.on{border-left-color:var(--signal);background:var(--signal-soft)}
+.cm{color:var(--dim)}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--rule);font-size:13px;color:var(--muted)}
+.ctl input[type=range]{accent-color:var(--signal);width:120px}
+.ctl label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.count{margin-left:auto;color:var(--ink);font-weight:600}
+#feed{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.card{border:1px solid var(--rule);border-left:4px solid var(--signal);border-radius:4px;padding:10px 12px;background:var(--code-bg);animation:in .25s ease-out}
+.card.held{border-left-color:var(--dim);opacity:.8}
+@keyframes in{from{opacity:0}to{opacity:1}}
+.top{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
+.src{font-weight:600;color:var(--blue)}
+.card h3{font:600 14.5px/1.3 Figtree,sans-serif;margin:4px 0}
+.card p{margin:0 0 6px;font-size:13.5px}
+.why{font-size:12.5px;color:var(--muted)}
+.bar{height:4px;background:var(--rule);border-radius:2px;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--signal);border-radius:2px}
+.held .bar i{background:var(--dim)}
+.empty{color:var(--muted);padding:6px 0}
+@media (max-width:980px){main{grid-template-columns:1fr;padding:12px}header{padding:16px 12px 4px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Lodestone</h1>
+  <p>Put your cursor on a function. Lodestone shows the decisions, incidents and threads tied to it, and holds back the rest.</p>
+</header>
+<main>
+  <section aria-labelledby="g">
+    <h2 id="g">Architecture graph <span id="gs"></span></h2>
+    <div class="pad"><svg id="graph" viewBox="0 0 360 300" role="img" aria-label="Service dependency graph"></svg></div>
+    <p class="legend">Services in orange are touched by the code you’re reading. Blue outline is where you are.</p>
+  </section>
+  <section aria-labelledby="e">
+    <h2 id="e">Workspace <span>payment-svc</span></h2>
+    <div class="tabs" id="tabs" role="group" aria-label="Functions"></div>
+    <div class="file">src/refund.ts</div>
+    <div class="code" id="code"></div>
+  </section>
+  <section aria-labelledby="f">
+    <h2 id="f">Just-in-time context <span id="fs"></span></h2>
+    <div class="ctl">
+      <label>Relevance floor <input type="range" id="floor" min="20" max="90" value="60" aria-label="Relevance floor"> <b id="fv">60</b></label>
+      <label><input type="checkbox" id="held"> Show held back</label>
+      <span class="count" id="cnt"></span>
+    </div>
+    <div id="feed" aria-live="polite"></div>
+  </section>
+</main>
+<script>
+const NODES={
+  checkout:{x:60,y:50,l:"checkout-api"},auth:{x:180,y:28,l:"auth-svc"},inventory:{x:300,y:50,l:"inventory"},
+  payment:{x:180,y:150,l:"payment-svc"},ledger:{x:60,y:250,l:"ledger"},notif:{x:300,y:250,l:"notif-svc"}
+};
+const EDGES=[["checkout","payment"],["auth","payment"],["inventory","checkout"],["payment","ledger"],["payment","notif"],["checkout","auth"]];
+const FNS={
+  validateWindow:{touch:["payment","checkout"],edges:["checkout-payment"]},
+  processRefund:{touch:["payment","ledger","notif","checkout"],edges:["payment-ledger","payment-notif","checkout-payment"]},
+  emitLedgerEntry:{touch:["payment","ledger"],edges:["payment-ledger"]}
+};
+const CODE=[
+  {f:"validateWindow",t:"// Refunds are only allowed inside the policy window\nfunction validateWindow(order: Order, now: Date) {\n  const days = daysBetween(order.paidAt, now);\n  return days <= policyFor(order.region).refundDays;\n}"},
+  {f:"processRefund",t:"async function processRefund(req: RefundRequest) {\n  if (!validateWindow(req.order, new Date())) throw new Denied();\n  const charge = await gateway.refund(req.chargeId, req.amount);\n  await emitLedgerEntry(charge);\n  await bus.publish(\"refund.completed\", charge);\n}"},
+  {f:"emitLedgerEntry",t:"async function emitLedgerEntry(charge: Charge) {\n  // posts a reversing entry, never edits the original\n  return ledger.append({ ref: charge.id, amount: -charge.amount });\n}"}
+];
+const ITEMS=[
+  {s:"ADR-014",age:"14 mo",h:"Ledger is append-only; refunds post a reversing entry",b:"Edits to posted entries were rejected after the 2025 audit. Any refund path must append, not update.",why:"Linked to ledger.append by symbol",sc:{emitLedgerEntry:95,processRefund:72,validateWindow:8}},
+  {s:"Incident INC-2291",age:"5 wk",h:"Double refund when the gateway call is retried",b:"No idempotency key on the retry path. Fixed by keying on chargeId; keep the key if you touch this call.",why:"Postmortem names gateway.refund",sc:{processRefund:93,emitLedgerEntry:61,validateWindow:12}},
+  {s:"PR #4182",age:"9 d",h:"EU refund window raised from 30 to 45 days",b:"Reads from policyFor(region). Hard-coded day counts elsewhere will now disagree.",why:"Changed this function’s inputs",sc:{validateWindow:94,processRefund:42,emitLedgerEntry:5}},
+  {s:"Slack #payments-eng",age:"3 d",h:"paidAt is stored in UTC, orders show local time",b:"Dana and Priya agreed day boundaries should be counted in the customer’s timezone. Not yet implemented.",why:"Thread mentions daysBetween",sc:{validateWindow:81,processRefund:30,emitLedgerEntry:4}},
+  {s:"Runbook",age:"2 mo",h:"When ledger lag exceeds 5 minutes, queue refunds",b:"Refunds stay pending and retry. Do not surface a failure to the customer.",why:"Covers ledger.append failures",sc:{emitLedgerEntry:73,processRefund:58,validateWindow:3}},
+  {s:"Contract",age:"3 wk",h:"refund.completed event, schema v3",b:"notif-svc requires charge.id and amount in minor units. Adding fields is safe, renaming is not.",why:"Consumer of bus.publish",sc:{processRefund:67,emitLedgerEntry:10,validateWindow:2}},
+  {s:"AI digest",ai:1,age:"1 d",h:"Weekly summary: 14 updates in payments",b:"Auto-generated overview of recent activity across the payments channel.",skip:"Broad digest with no link to this symbol",sc:{processRefund:14,emitLedgerEntry:11,validateWindow:12}},
+  {s:"AI PR description",ai:1,age:"9 d",h:"This PR updates the refund logic to improve flexibility",b:"Restates the diff in general terms.",skip:"Repeats the diff and records no decision",sc:{validateWindow:22,processRefund:9,emitLedgerEntry:6}},
+  {s:"stale-bot",ai:1,age:"6 mo",h:"38 messages: “Is this still relevant?”",b:"Automated reminders on a closed issue.",skip:"Closed issue, bot traffic",sc:{processRefund:7,emitLedgerEntry:7,validateWindow:7}},
+  {s:"Wiki",age:"14 mo",h:"Onboarding: how checkout works",b:"Describes the 2024 architecture, before the ledger was split out.",skip:"Out of date and not linked to refund code",sc:{processRefund:28,emitLedgerEntry:17,validateWindow:24}}
+];
+let focus="processRefund";
+const $=id=>document.getElementById(id);
+function drawGraph(){
+  const f=FNS[focus];let h="";
+  EDGES.forEach(([a,b])=>{const on=f.edges.includes(a+"-"+b)||f.edges.includes(b+"-"+a);
+    h+=`<line class="edge ${on?"on":""}" x1="${NODES[a].x}" y1="${NODES[a].y}" x2="${NODES[b].x}" y2="${NODES[b].y}"/>`});
+  for(const k in NODES){const n=NODES[k];const on=f.touch.includes(k);
+    h+=`<g class="node ${on?"on":""} ${k==="payment"?"home":""}"><rect x="${n.x-45}" y="${n.y-16}" width="90" height="32" rx="4"/><text x="${n.x}" y="${n.y+4}">${n.l}</text></g>`}
+  $("graph").innerHTML=h;
+  $("gs").textContent=f.touch.length+" of 6 services";
+}
+function drawCode(){
+  $("code").innerHTML="";
+  CODE.forEach(c=>{
+    const d=document.createElement("div");d.className="blk"+(c.f===focus?" on":"");d.tabIndex=0;d.setAttribute("role","button");
+    d.setAttribute("aria-pressed",c.f===focus);
+    d.innerHTML=c.t.split("\n").map(l=>l.trim().startsWith("//")||l.includes("// ")?`<span class="cm">${esc(l)}</span>`:esc(l)).join("\n");
+    d.onclick=()=>setFocus(c.f);d.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setFocus(c.f)}};
+    $("code").appendChild(d)});
+  $("tabs").innerHTML="";
+  Object.keys(FNS).forEach(k=>{const b=document.createElement("button");b.textContent=k+"()";b.setAttribute("aria-pressed",k===focus);b.onclick=()=>setFocus(k);$("tabs").appendChild(b)});
+}
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}
+function card(i,held){
+  const sc=i.sc[focus];
+  return `<article class="card ${held?"held":""}"><div class="top"><span class="src">${i.s}</span><span>${i.age} ago</span></div>
+  <h3>${i.h}</h3><p>${i.b}</p><div class="why">${held?"Held back: "+i.skip:"Why now: "+i.why}</div>
+  <div class="bar" role="img" aria-label="Relevance ${sc} of 100"><i style="width:${sc}%"></i></div></article>`;
+}
+function drawFeed(){
+  const floor=+$("floor").value;$("fv").textContent=floor;
+  const sorted=[...ITEMS].sort((a,b)=>b.sc[focus]-a.sc[focus]);
+  const show=sorted.filter(i=>i.sc[focus]>=floor&&!i.ai);
+  const held=sorted.filter(i=>!show.includes(i));
+  let h=show.length?show.map(i=>card(i,0)).join(""):`<p class="empty">Nothing clears the floor for this code. Lower it to see more.</p>`;
+  if($("held").checked&&held.length)h+=held.map(i=>card({...i,skip:i.skip||"Below your relevance floor"},1)).join("");
+  $("feed").innerHTML=h;
+  $("cnt").textContent=show.length+" shown, "+held.length+" held back";
+  $("fs").textContent=focus+"()";
+}
+function setFocus(f){focus=f;drawGraph();drawCode();drawFeed()}
+$("floor").oninput=drawFeed;$("held").onchange=drawFeed;
+setFocus(focus);
+</script>
+</body>
+</html>
